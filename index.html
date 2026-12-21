@@ -291,8 +291,8 @@ const hm = d => d.getHours() + d.getMinutes()/60;
 
 // ---------- Veri ----------
 async function load(force){
-  localStorage.removeItem('dbr_cache2');
-  const cache = LS('cache3');
+  localStorage.removeItem('dbr_cache2'); localStorage.removeItem('dbr_cache3');
+  const cache = LS('cache4');
   if (!force && cache && Date.now()-cache.at < 30*60e3) { st.data = cache.d; return; }
   const la = SPOTS.map(s=>s.la).join(','), lo = SPOTS.map(s=>s.lo).join(',');
   const fUrl = `https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,precipitation,cloud_cover,pressure_msl&daily=sunrise,sunset&timezone=Europe%2FIstanbul&forecast_days=5`;
@@ -320,10 +320,12 @@ async function load(force){
         const pick = (blk, key) => { const m = new Map(blk.t.map((t,k)=>[t,k])); return d.t.map(t=>{ const k = m.get(t); return k==null ? null : blk[key][k]; }); };
         if (s.cur) { d.ccv = pick(s.cur,'cv'); d.ccd = pick(s.cur,'cd'); }
         if (s.sst) d.csst = pick(s.sst,'v');
+        if (s.sal) d.csal = pick(s.sal,'v');
+        if (s.chl) d.chl = s.chl;
       });
     }
   } catch(e){ /* marine.json yoksa (ör. bilgisayardan açılınca) Open-Meteo kullanılır */ }
-  SS('cache3', {at:Date.now(), d:st.data});
+  SS('cache4', {at:Date.now(), d:st.data});
 }
 
 async function loadModels(si){
@@ -399,13 +401,16 @@ function calc(si, idx, spk = st.sp){
   let istah = base*0.55 + curS*0.25 + tmpS*0.20;
   if (night && mn.ill>0.7 && cc<50) istah -= 4;
   if (wh > 0.5 && wh < 1.2) istah += spk==='lufer' ? 5 : 3;
+  const chl = D.chl?.v ?? null, sal = D.csal?.[idx] ?? null;
+  const chlAdj = chl==null ? 0 : (chl>=1 && chl<=6) ? 3 : chl>10 ? -3 : 0;  // plankton → yem balığı
+  istah += chlAdj;
   istah = clamp(Math.round(istah * seas + pAdj + pers));
 
   const score = Math.round(atis*0.45 + istah*0.55);
-  const clar = (wh>1.0||pr>2) ? ['Bulanık','Kırık görüş • Turuncu / Chartreuse'] : wh>0.4 ? ['Normal (Hafif Kırık)','Görüş dengeli • Simli / UV silikon'] : ['Berrak','Görüş net • Şeffaf / doğal ton'];
+  const clar = (wh>1.0||pr>2) ? ['Bulanık','Kırık görüş • Turuncu / Chartreuse'] : chl>6 ? ['Yeşil (Planktonlu)','Görüş kısa • Parlak / Chartreuse'] : wh>0.4 ? ['Normal (Hafif Kırık)','Görüş dengeli • Simli / UV silikon'] : ['Berrak','Görüş net • Şeffaf / doğal ton'];
 
   const c = {score, atis, istah, ws:Math.round(ws), wd, wg:Math.round(wg), rel, eff, cv:r1(cv), cd, curSrc, sst:Math.round(sst), ta:Math.round(D.ta[idx]??0), wh:r1(wh), pr, cc,
-    p: p!=null?Math.round(p):null, dp, pLbl, pAdj, pk, phase, night, twi, dayT, mn, seas, pers, clar, curS, tmpS, time, h, idx};
+    chl, chlDate: D.chl?.date, chlAdj, sal, p: p!=null?Math.round(p):null, dp, pLbl, pAdj, pk, phase, night, twi, dayT, mn, seas, pers, clar, curS, tmpS, time, h, idx};
   c.zone = SP.zone(c);
   c.gear = SP.gear(c);
   return c;
@@ -502,8 +507,8 @@ function viewToday(){
       <div class="tile"><small>💨 Rüzgar</small><b>${c.ws} km/s ${WIND[oct(c.wd)]}</b><span>${windLbl(c.ws)} • ${c.rel} • Darbe ${c.wg}</span></div>
       <div class="tile"><small>🌊 Akıntı</small><b>${curLbl(c.cv)} • ${TOWARD[oct(c.cd)]}</b><span>${c.cv} km/s • Kaynak: ${c.curSrc}</span>
         <select data-cur="${st.spot}" title="Merada gördüğün akıntı">${CUR_OPTS.map(([val,l])=>`<option value="${val}" ${String(st.curOv[st.spot]??'')===val?'selected':''}>${l}</option>`).join('')}</select></div>
-      <div class="tile"><small>🌡 Deniz & Ay</small><b>${c.sst}°C ${c.sst<SP.temp[0]?'(Serin)':c.sst>SP.temp[1]?'(Ilık)':'(İdeal)'}</b><span>${c.mn.name} (%${Math.round(c.mn.ill*100)}) • Hava ${c.ta}°</span></div>
-      <div class="tile"><small>💧 Su Berraklığı</small><b>${c.clar[0]}</b><span>${c.clar[1]} • Dalga ${c.wh} m</span></div>
+      <div class="tile"><small>🌡 Deniz & Ay</small><b>${c.sst}°C ${c.sst<SP.temp[0]?'(Serin)':c.sst>SP.temp[1]?'(Ilık)':'(İdeal)'}</b><span>${c.mn.name} (%${Math.round(c.mn.ill*100)}) • Hava ${c.ta}°${c.sal!=null?` • Tuzluluk ‰${c.sal}`:''}</span></div>
+      <div class="tile"><small>💧 Su Berraklığı</small><b>${c.clar[0]}</b><span>${c.clar[1]} • Dalga ${c.wh} m${c.chl!=null?`<br>🌿 Klorofil ${c.chl} mg/m³ (${c.chlDate}) • ${c.chl<1?'Az plankton':c.chl<=6?'Plankton bol, yem balığı yakın':'Çok yoğun plankton'}`:''}</span></div>
       <div class="tile"><small>📈 Basınç</small><b>${c.p??'—'} hPa • ${c.pLbl}</b><span>3 saatte ${c.dp>0?'+':''}${c.dp} hPa • İştaha etkisi ${c.pAdj>0?'+':''}${c.pAdj}</span></div>
       <div class="tile"><small>📅 Sezon</small><b>${SP.name} • ${seasLbl}</b><span>${MONTHS[c.time.getMonth()]} çarpanı ×${c.seas}</span></div>
     </div>
@@ -511,7 +516,7 @@ function viewToday(){
     <div class="meters">
       ${meter('Genel Skor', c.score, v[1], 'Atış rahatlığı %45 + balık iştahı %55 ağırlıklı.')}
       ${meter('Atış Rahatlığı', c.atis, c.atis>=75?'Rahat':c.atis>=55?'Orta':'Zor', `Etkin rüzgar ${Math.round(c.eff)} km/s (${c.rel}), darbe ${c.wg} km/s, dalga ${c.wh} m${c.pr>0.2?', yağış var':''}.`)}
-      ${meter('Balık İştahı', c.istah, c.istah>=75?'Çok Yüksek':c.istah>=60?'Yüksek':'Düşük', `${c.phase}; akıntı %${c.curS}, su sıcaklığı %${c.tmpS}, sezon ×${c.seas}, basınç ${c.pAdj>=0?'+':''}${c.pAdj}${c.pers?`, kişisel ayar ${c.pers>0?'+':''}${c.pers}`:''}.`)}
+      ${meter('Balık İştahı', c.istah, c.istah>=75?'Çok Yüksek':c.istah>=60?'Yüksek':'Düşük', `${c.phase}; akıntı %${c.curS}, su sıcaklığı %${c.tmpS}, sezon ×${c.seas}, basınç ${c.pAdj>=0?'+':''}${c.pAdj}${c.chlAdj?`, plankton ${c.chlAdj>0?'+':''}${c.chlAdj}`:''}${c.pers?`, kişisel ayar ${c.pers>0?'+':''}${c.pers}`:''}.`)}
     </div>
   </section>
 
