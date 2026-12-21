@@ -291,7 +291,8 @@ const hm = d => d.getHours() + d.getMinutes()/60;
 
 // ---------- Veri ----------
 async function load(force){
-  const cache = LS('cache2');
+  localStorage.removeItem('dbr_cache2');
+  const cache = LS('cache3');
   if (!force && cache && Date.now()-cache.at < 30*60e3) { st.data = cache.d; return; }
   const la = SPOTS.map(s=>s.la).join(','), lo = SPOTS.map(s=>s.lo).join(',');
   const fUrl = `https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,precipitation,cloud_cover,pressure_msl&daily=sunrise,sunset&timezone=Europe%2FIstanbul&forecast_days=5`;
@@ -309,7 +310,20 @@ async function load(force){
       rise:x.daily.sunrise, set:x.daily.sunset
     };
   });
-  SS('cache2', {at:Date.now(), d:st.data});
+  // Copernicus (sitedeki marine.json, 6 saatte bir GitHub'da güncellenir)
+  try {
+    const r = await fetch('marine.json?t=' + Date.now());
+    const cm = r.ok ? await r.json() : null;
+    if (cm && Date.now() - Date.parse(cm.updated_utc) < 36*3600e3) {
+      st.data.forEach((d,i)=>{
+        const s = cm.spots?.[i]; if (!s) return;
+        const pick = (blk, key) => { const m = new Map(blk.t.map((t,k)=>[t,k])); return d.t.map(t=>{ const k = m.get(t); return k==null ? null : blk[key][k]; }); };
+        if (s.cur) { d.ccv = pick(s.cur,'cv'); d.ccd = pick(s.cur,'cd'); }
+        if (s.sst) d.csst = pick(s.sst,'v');
+      });
+    }
+  } catch(e){ /* marine.json yoksa (ör. bilgisayardan açılınca) Open-Meteo kullanılır */ }
+  SS('cache3', {at:Date.now(), d:st.data});
 }
 
 async function loadModels(si){
@@ -349,13 +363,16 @@ function calc(si, idx, spk = st.sp){
   const D = st.data[si], S = SPOTS[si], SP = SPECIES[spk];
   const time = new Date(D.t[idx]), day = Math.floor(idx/24), h = time.getHours();
   const ws = D.ws[idx] ?? 0, wd = D.wd[idx] ?? 0, wg = D.wg[idx] ?? ws, pr = D.pr[idx] ?? 0, cc = D.cc[idx] ?? 0;
-  const sst = D.sst[idx] ?? MONTH_SST[time.getMonth()];
+  const sst = D.csst?.[idx] ?? D.sst[idx] ?? MONTH_SST[time.getMonth()];
   const isB = /Boğaz|Haliç|Tarihi/.test(S.r);
-  let cv = D.cv[idx], curSrc = 'model';
-  if (cv == null) { cv = isB ? 1.6 : 0.5; curSrc = 'tahmin'; }
-  if (isB && cv < 1.0) { cv = 1.0; curSrc = 'Boğaz alt sınırı'; }
+  let cv = D.ccv?.[idx], cdv = D.ccd?.[idx], curSrc = 'Copernicus';
+  if (cv == null) {
+    cv = D.cv[idx]; cdv = D.cd[idx]; curSrc = 'model';
+    if (cv == null) { cv = isB ? 1.6 : 0.5; curSrc = 'tahmin'; }
+    if (isB && cv < 1.0) { cv = 1.0; curSrc = 'Boğaz alt sınırı'; }
+  }
   if (st.curOv[si]) { cv = +st.curOv[si]; curSrc = 'elle'; }
-  const cd = D.cd[idx] ?? (isB ? 200 : 250), wh = D.wh[idx] ?? 0.3;
+  const cd = cdv ?? (isB ? 200 : 250), wh = D.wh[idx] ?? 0.3;
   const [rel, rf] = relWind(wd, S.f);
   const eff = ws * rf;
 
