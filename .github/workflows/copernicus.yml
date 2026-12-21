@@ -1,0 +1,35 @@
+name: Copernicus deniz verisi
+
+on:
+  schedule:
+    - cron: '20 */6 * * *'   # 6 saatte bir
+  workflow_dispatch:          # Actions sekmesinden elle de çalıştırılabilir
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Kütüphaneleri kur
+        run: pip install --quiet copernicusmarine xarray numpy pandas
+
+      - name: Copernicus verisini çek
+        env:
+          COPERNICUSMARINE_SERVICE_USERNAME: ${{ secrets.CMEMS_USER }}
+          COPERNICUSMARINE_SERVICE_PASSWORD: ${{ secrets.CMEMS_PASS }}
+        run: python scripts/fetch_cmems.py
+
+      - name: marine.json dosyasını kaydet
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add marine.json
+          git diff --staged --quiet || (git commit -m "Copernicus deniz verisi güncellendi" && git push)
