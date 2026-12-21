@@ -1,0 +1,14 @@
+{
+  "name": "Deniz Balığı Radar",
+  "short_name": "Balık Radar",
+  "description": "Kişisel kıyı balıkçılığı ekranı: istavrit, lüfer ve kolyoz için canlı av skoru.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#05080d",
+  "theme_color": "#05080d",
+  "lang": "tr",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
